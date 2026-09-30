@@ -7,3 +7,7 @@
 
 # Beads syncs via the Dolt remote (refs/dolt/data). Not the sync channel, not a backup.
 .beads/issues.jsonl
+
+# bd's interactions log (retired in bd 1.3.0, runtime-only). Ignored here, not only in
+# .beads/.gitignore, because bd init rewrites that file.
+.beads/interactions.jsonl
