@@ -1,48 +1,44 @@
 name: CI
 
+# pull_request stays: push is filtered to main, so the two never fire for one
+# commit, and it is the only CI Dependabot's PRs get.
+#
+# paths-ignore skips a run only when EVERY changed file matches. Deliberately
+# NOT `*.md`: README.md is the schema source converter.rb and convert_to_schema.rb
+# parse, and the one file `just lint` checks. Only files nothing reads are listed.
 on:
   push:
-    branches: [main, master]
+    branches: [main]
+    paths-ignore:
+      - ".beads/**"
+      - ".claude/**"
+      - ".seeds/**"
+      - ".specstory/**"
+      - "AGENTS.md"
+      - "CLAUDE.md"
   pull_request:
-    branches: [main, master]
+    branches: [main]
+    paths-ignore:
+      - ".beads/**"
+      - ".claude/**"
+      - ".seeds/**"
+      - ".specstory/**"
+      - "AGENTS.md"
+      - "CLAUDE.md"
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  check_and_convert:
-    runs-on: ubuntu-latest
-    environment: GDM Secrets
-    steps:
-    - uses: actions/checkout@v3
-    - uses: ruby/setup-ruby@v1
-      with:
-        ruby-version: '3.3'
-    -
-      name: Install Gems
-      run: gem install dropbox-deployment mdl
-    -
-      name: Check Syntax
-      run: sh check_readme.sh
-    -
-      name: Convert to CSV/YAML
-      run: ruby converter.rb
-    -
-      name: Convert to Sequel Schema
-      run: ruby convert_to_schema.rb
-    -
-      name: Prepare schemas archive
-      run: (cd artifacts && tar jcvf gdm_schemas.tbz schemas)
-    -
-      name: Upload to Dropbox
-      run: dropbox-deployment
-      env:
-        DROPBOX_OAUTH_BEARER: ${{ secrets.DROPBOX_OAUTH_BEARER }}
-
-  test:
+  # The workflow calls the recipes; it does not restate them. The checks live
+  # in ONE place, the justfile's `ci` recipe, which the pre-push hook also runs.
+  ci:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         ruby-version: ['3.3', '3.4', '4.0']
-
     steps:
       - uses: actions/checkout@v4
 
@@ -52,22 +48,43 @@ jobs:
           ruby-version: ${{ matrix.ruby-version }}
           bundler-cache: true
 
-      - name: Run tests
-        run: bundle exec rake test
+      - name: Install just
+        uses: extractions/setup-just@v3
 
-  ci:
-    if: always()
-    needs: [check_and_convert, test]
+      - name: Setup (just setup)
+        run: just setup
+
+      - name: CI (just ci)
+        run: just ci
+
+  # Not a check: publishes the generated schemas to Dropbox after `ci` is green
+  # on main. It re-runs `just convert` because job workspaces are not shared.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: ci
     runs-on: ubuntu-latest
+    environment: GDM Secrets
     steps:
-      - name: Check CI status
-        run: |
-          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]]; then
-            echo "CI failed"
-            exit 1
-          fi
-          if [[ "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
-            echo "CI cancelled"
-            exit 1
-          fi
-          echo "All CI jobs passed"
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - name: Install just
+        uses: extractions/setup-just@v3
+
+      - name: Install dropbox-deployment
+        run: gem install dropbox-deployment
+
+      - name: Generate schemas (just setup, just convert)
+        run: just setup && just convert
+
+      - name: Prepare schemas archive
+        run: (cd artifacts && tar jcvf gdm_schemas.tbz schemas)
+
+      - name: Upload to Dropbox
+        run: dropbox-deployment
+        env:
+          DROPBOX_OAUTH_BEARER: ${{ secrets.DROPBOX_OAUTH_BEARER }}
