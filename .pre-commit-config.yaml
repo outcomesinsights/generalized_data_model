@@ -1,32 +1,107 @@
-# Pre-commit framework config for generalized_data_model.
+# Git hooks for generalized_data_model, run by prek. Install BOTH hook types --
+# a bare `prek install` wires only pre-commit, and every `stages: [pre-push]`
+# entry below then never fires, silently:
 #
-# Policy (see ~/.claude/CLAUDE.md "CI Gates"): fast checks on every commit,
-# the FULL local CI equivalent on every push, so red CI on push is rare.
+#   prek install --hook-type pre-commit --hook-type pre-push
 #
-#   pre-push : `just ci` = mdl lint + schema converters + rake test
-#              (mirrors .github/workflows/check.yml, minus the Dropbox deploy),
-#              plus beads' own pre-push sync.
+# TWO STAGES, TWO BUDGETS. At commit: cheap checks on the STAGED files only,
+# well under 30 s. At push: publish the beads, then the full local CI equivalent
+# (`just ci` = mdl lint + schema converters + rake test, ~20 s), which is the same
+# recipe .github/workflows/check.yml runs. If pre-push passes, CI passes.
 #
-# beads coexistence: the pre-commit framework owns .git/hooks/pre-push only.
-# beads' other hooks (pre-commit, post-checkout, post-merge, prepare-commit-msg)
-# remain as symlinks from .beads/hooks/ into .git/hooks/, so beads tracking on
-# commit/checkout/merge is unchanged and stays current with `bd` upgrades.
+# Every commit-stage entry is pinned with `stages: [pre-commit]`. A default_stages
+# line is NOT enough: an upstream hook's own manifest declares stages that override
+# it (pre-commit-hooks' trailing-whitespace and friends), and they would run at
+# pre-push too. `prek list --hook-stage pre-push` must list only the three
+# pre-push entries.
 #
-# Emergency bypass: git push --no-verify
+# A CLONE WITHOUT bd MUST STILL COMMIT AND PUSH. Every entry that calls bd is
+# guarded with `command -v bd || exit 0`; nothing here calls mise or seeds.
+#
+# Beads: prek owns .git/hooks/pre-commit and .git/hooks/pre-push, so beads' own
+# shims for those two (.beads/hooks/pre-commit, .beads/hooks/pre-push -- tracked,
+# rewritten by bd on upgrade, chaining only on bd 1.3.0) run as declared entries.
+# post-checkout, post-merge and prepare-commit-msg stay symlinks from .git/hooks/
+# into .beads/hooks/. `bd hooks run <hook>` chains only to `<hooks dir>/<hook>.old`,
+# which prek never writes, so these entries cannot call back into prek's hook.
+#
+# Emergency bypass: `git push --no-verify` (skips the beads publish too).
+# To push code while accepting that the beads stay on this host:
+# `SKIP_BEADS_PUBLISH=1 git push`.
+
 repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # The two fixers leave .beads/ alone: bd rewrites .beads/config.yaml itself,
+      # without a final newline, and a fixer that re-adds it would ping-pong.
+      # .specstory/ is an editor extension's own directory.
+      - id: trailing-whitespace
+        exclude: ^(\.beads|\.specstory)/
+        stages: [pre-commit]
+      - id: end-of-file-fixer
+        exclude: ^(\.beads|\.specstory)/
+        stages: [pre-commit]
+      - id: check-yaml
+        stages: [pre-commit]
+      - id: check-added-large-files
+        stages: [pre-commit]
+      - id: check-merge-conflict
+        stages: [pre-commit]
+
   - repo: local
     hooks:
+      # ── commit stage ─────────────────────────────────────────────────────
+      # README.md is the schema source the converters parse, and the one file
+      # CI lints. Lint it when it is staged; the whole `just lint` also runs
+      # `bundle install` first, which a commit does not need.
+      - id: mdl-readme
+        name: mdl --style style.rb README.md (when staged)
+        entry: bundle exec mdl --style style.rb
+        language: system
+        files: ^README\.md$
+        stages: [pre-commit]
+
+      - id: just-fmt-check
+        name: just --fmt --check (justfile)
+        entry: just --fmt --check --unstable
+        language: system
+        pass_filenames: false
+        files: ^justfile$
+        stages: [pre-commit]
+
+      - id: beads-pre-commit
+        name: beads (bd hooks run pre-commit, via beads' own shim)
+        entry: sh -c 'command -v bd >/dev/null 2>&1 || exit 0; exec ./.beads/hooks/pre-commit "$@"' --
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
+      # ── pre-push stage ───────────────────────────────────────────────────
+      # Publish FIRST, so the beads leave this host even when the code gate
+      # below refuses the push. prek runs every entry even after one fails and
+      # refuses the push if any did.
+      - id: beads-publish
+        name: publish beads (bd dolt push, graded by its output)
+        entry: ops/beads-push
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: beads-pre-push
+        name: beads (bd hooks run pre-push, via beads' own shim)
+        entry: sh -c 'command -v bd >/dev/null 2>&1 || exit 0; exec ./.beads/hooks/pre-push "$@"' --
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
       - id: just-ci
         name: just ci (full local CI equivalent)
         entry: just ci
         language: system
-        stages: [pre-push]
         pass_filenames: false
         always_run: true
-      - id: beads-pre-push
-        name: beads (pre-push sync)
-        entry: bd hooks run pre-push
-        language: system
         stages: [pre-push]
-        pass_filenames: false
-        always_run: true

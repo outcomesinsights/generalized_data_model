@@ -1,0 +1,59 @@
+#!/usr/bin/env sh
+# ops/beads-push — publish this repo's beads to the Dolt remote, and mean it.
+#
+# Run from the pre-push hook. Refuses the git push when the beads did not publish,
+# because refs/dolt/data is a non-branch ref that `git push` does not carry: this is
+# the only thing that gets beads off the host, and a wedged database reports a clean
+# branch to `bd vc status`, so a refused push is the only signal there is.
+#
+# THE EXIT CODE OF `bd dolt push` MEANS NOTHING. Measured on bd 1.3.0: it exits 0 with
+# no remote configured (prints guidance), exits 0 when dolt.local-only or no-push is set,
+# and exits 0 after "Error: push to origin/main: ... could not be accessed". So the check
+# is the words: bd prints "Push complete." on the one path that published, and on none
+# of the others. Anything else refuses. Verified on bd 1.3.0 that an already-up-to-date
+# push ALSO prints it (measured twice), so routine pushes pass. If a future bd changes
+# the wording, every repo armed with this script refuses at once: re-verify the string
+# against bd's output whenever bd moves past 1.3.0.
+#
+# Graded, not binary:
+#   bd not installed              allow, silently   (a clone on a machine without beads)
+#   no sync.remote in the config  allow, silently   (a local-only repo)
+#   transient failure             retry once, then refuse
+#   anything else                 refuse, with bd's output
+set -u
+
+command -v bd >/dev/null 2>&1 || exit 0
+# The one escape hatch, and it is loud: the beads stay on this host and the push says so.
+if [ -n "${SKIP_BEADS_PUBLISH:-}" ]; then
+  echo "beads: publish SKIPPED via SKIP_BEADS_PUBLISH — these beads stay on this host" >&2
+  exit 0
+fi
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+[ -d "$root/.beads" ] || exit 0
+grep -qE '^sync\.remote:[[:space:]]*[^[:space:]]' "$root/.beads/config.yaml" 2>/dev/null || exit 0
+
+# Git exports these to hooks; bd runs git itself and must see the real repo.
+unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_QUARANTINE_PATH
+cd "$root" || exit 1
+
+attempt() { bd dolt push --no-adopt 2>&1; }
+
+out="$(attempt)"
+if ! printf '%s\n' "$out" | grep -qF 'Push complete.'; then
+  case "$out" in
+    *"timed out"*|*"could not resolve"*|*"Could not resolve"*|*"connection reset"*|*"Connection refused"*|*"TLS handshake"*)
+      out="$(attempt)"
+      ;;
+  esac
+fi
+
+if printf '%s\n' "$out" | grep -qF 'Push complete.'; then
+  echo "beads: published (bd dolt push: Push complete.)"
+  exit 0
+fi
+
+printf '\n  BEADS DID NOT PUBLISH — refusing the git push.\n' >&2
+printf '  bd dolt push said:\n' >&2
+printf '%s\n' "$out" | sed 's/^/    /' >&2
+printf '\n  Fix the beads publish, or push with SKIP_BEADS_PUBLISH=1 only if you accept that these beads stay on this host.\n' >&2
+exit 1
