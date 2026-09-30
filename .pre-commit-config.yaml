@@ -7,7 +7,7 @@
 # TWO STAGES, TWO BUDGETS. At commit: cheap checks on the STAGED files only,
 # well under 30 s. At push: publish the beads, then the full local CI equivalent
 # (`just ci` = mdl lint + schema converters + rake test, ~20 s), which is the same
-# recipe .github/workflows/check.yml runs. If pre-push passes, CI passes.
+# recipe .github/workflows/ci.yml runs. If pre-push passes, CI passes.
 #
 # Every commit-stage entry is pinned with `stages: [pre-commit]`. A default_stages
 # line is NOT enough: an upstream hook's own manifest declares stages that override
