@@ -348,7 +348,9 @@ Note that in April 2023, we removed the patient_details table from the data mode
 - Lists all the vocabularies present in [`clinical_codes`](#clinical_codes)`.clinical_code_vocabulary_id`
 - Gives a sense of what vocabularies are used in the dataset and how common they are
 
-| column        | type   | description                                                | foreign key (FK)                                                            | required |
-| ------------- | ------ | ---------------------------------------------------------- | --------------------------------------------------------------------------- | -------- |
-| vocabulary_id | text   | Vocabulary ID present                                      | [vocabulary](https://ohdsi.github.io/CommonDataModel/cdm54.html#VOCABULARY) | x        |
-| n_rows        | bigint | Number of occurrences in [clinical_codes](#clinical_codes) |                                                                             | x        |
+| column        | type   | description                                                                                                                                       | foreign key (FK)                                                            | required |
+| ------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------- |
+| vocabulary_id | text   | Vocabulary ID present                                                                                                                             | [vocabulary](https://ohdsi.github.io/CommonDataModel/cdm54.html#VOCABULARY) | x        |
+| source_table  | text   | Source table that gave the vocabulary ID, for example seer_plus. Null when the ETL formula does not set include_debug or the generator is unknown |                                                                             |          |
+| source_column | text   | Lower-case source column that gave the vocabulary ID. Null when the ETL formula does not set include_debug or the generator is unknown            |                                                                             |          |
+| n_rows        | bigint | Number of occurrences in [clinical_codes](#clinical_codes) for each (vocabulary_id, source_table, source_column)                                  |                                                                             | x        |
