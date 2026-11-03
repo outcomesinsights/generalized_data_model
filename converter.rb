@@ -2,9 +2,8 @@ require 'psych'
 require 'pathname'
 require 'csv'
 require_relative 'lib/gdm_helpers'
+require_relative 'lib/gdm_readme'
 
-table = nil
-collect = false
 schema = {}
 
 artifacts_dir = Pathname.new("artifacts") + "schemas" + "gdm"
@@ -43,30 +42,18 @@ end
 
 CSV.open(artifacts_dir + "schema.csv", "w") do |csv|
   csv << %w(table column type comment foreign_key required)
-  File.foreach('README.md') do |line|
-    line.chomp!
-    case line
-    when /^\###\s*(.+)/
-      table = extract(Regexp.last_match.to_a.last).to_sym
-      next
-    when /-{4,}/
-      collect = true
-      next
-    when ''
-      collect = false
-    end
-    if collect
-      line.gsub!(/(^\||\|$)/, '')
-      name, type, comment, foreign_key, required = line.split("|").map(&:strip)
-      #p [name, type, comment, foreign_key, required]
-      name = name.to_sym
-      type = type.to_sym
-      foreign_key = extract(foreign_key)
-      csv << [table, name, type, comment, foreign_key, required]
+  GdmReadme.parse_file("README.md").each do |gdm_table|
+    table = gdm_table.name.to_sym
+    gdm_table.columns.each do |column|
+      name = column.name.to_sym
+      type = column.type.to_sym
+      foreign_key = column.foreign_key
+      comment = column.comment
+      csv << [table, name, type, comment, foreign_key, column.required_cell]
       schema[table] ||= { columns: {} }
       schema[table][:columns][name] = convert(name, type).merge(comment: comment)
       schema[table][:columns][name].merge!(foreign_key: foreign_key) unless foreign_key.nil? || foreign_key.empty?
-      schema[table][:columns][name].merge!(null: false) if required && !required.strip.empty?
+      schema[table][:columns][name].merge!(null: false) if column.required?
     end
   end
 end
