@@ -22,6 +22,8 @@ The GDM provides a standardized schema for storing clinical/healthcare data from
 - `README.md` - The canonical schema definition (tables, columns, types, foreign keys)
 - `converter.rb` - Parses README.md to generate schema.csv and schema.yml
 - `convert_to_schema.rb` - Parses README.md to generate Sequel migration (schema.rb)
+- `lib/gdm_readme.rb` - The README.md parser that converter.rb and `bin/gdm_schema_docs` share (tables, their bullet-line descriptions, column rows)
+- `bin/gdm_schema_docs` - Makes `gdm_schema_docs.json` (table and column documentation, format in `schemas/gdm_schema_docs.schema.json`, a contract with roobetl) and publishes it to `/mnt/samba/data/reference/gdm_documentation/<YYYYmmdd>/<HHMMSS>/`
 - `generate_wide_tables.sql` - SQL to create denormalized "observations" table from GDM
 
 ## Commands
@@ -30,6 +32,9 @@ The GDM provides a standardized schema for storing clinical/healthcare data from
 # Generate schema artifacts from README.md
 bundle exec ruby converter.rb
 bundle exec ruby convert_to_schema.rb
+
+# Publish gdm_schema_docs.json and its JSON Schema to samba (refuses when README.md differs from HEAD)
+just publish-docs
 
 # Lint markdown
 bundle exec mdl README.md

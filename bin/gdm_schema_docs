@@ -1,0 +1,43 @@
+#!/usr/bin/env ruby
+# Makes and publishes gdm_schema_docs.json (lib/gdm_schema_docs.rb).
+#
+#   bin/gdm_schema_docs build [PATH]   write the file (default artifacts/schemas/gdm/gdm_schema_docs.json)
+#   bin/gdm_schema_docs publish        write it and the schema to
+#                                      <root>/<YYYYmmdd>/<HHMMSS>/, root from GDM_DOCS_PUBLISH_ROOT,
+#                                      default /mnt/samba/data/reference/gdm_documentation
+#
+# publish logs to claude_stuff/publish-<YYYYmmdd-HHMMSS>.log and prints the directory and the log path.
+require_relative "../lib/gdm_schema_docs"
+
+repo = GdmSchemaDocs::ROOT
+
+case ARGV[0]
+when "build"
+  path = ARGV[1] || (repo + "artifacts" + "schemas" + "gdm" + GdmSchemaDocs::FILE_NAME)
+  puts "wrote #{GdmSchemaDocs.build_file(repo, path)}"
+when "publish"
+  time = Time.now
+  log_path = repo + "claude_stuff" + "publish-#{time.strftime('%Y%m%d-%H%M%S')}.log"
+  log_path.dirname.mkpath
+  ok = File.open(log_path, "w") do |f|
+    log = lambda do |line|
+      puts line
+      f.puts line
+      f.flush
+    end
+    begin
+      dest = GdmSchemaDocs.publish(repo: repo, root: GdmSchemaDocs.publish_root, time: time, log: log)
+      log.call("PUBLISHED: #{dest + GdmSchemaDocs::FILE_NAME}")
+      true
+    rescue GdmSchemaDocs::PublishRefused, GdmSchemaDocs::ReadmeError => e
+      log.call("REFUSED: #{e.message}")
+      false
+    ensure
+      log.call("log: #{log_path}")
+    end
+  end
+  exit(ok ? 0 : 1)
+else
+  warn "usage: bin/gdm_schema_docs build [PATH] | publish"
+  exit 2
+end

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/outcomesinsights/generalized_data_model/schemas/gdm_schema_docs.schema.json",
+  "title": "gdm-schema-docs, format version 1",
+  "description": "gdm_schema_docs.json: the documentation of each GDM table and column, made from README.md by bin/gdm_schema_docs (lib/gdm_schema_docs.rb). roobetl ships it in each GDM dataset. Readers stop on any format or format_version that they do not know. Every key is always present. Tables and columns keep README order.",
+  "type": "object",
+  "required": ["format", "format_version", "source", "tables"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "gdm-schema-docs" },
+    "format_version": { "const": 1 },
+    "source": {
+      "type": "object",
+      "required": ["commit", "readme_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "description": "The git SHA of HEAD when the file was made.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "readme_sha256": {
+          "description": "The SHA-256 of the bytes of README.md that the file was made from.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "tables": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/table" }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "table": {
+      "type": "object",
+      "required": ["table", "description", "columns"],
+      "additionalProperties": false,
+      "properties": {
+        "table": { "$ref": "#/$defs/name" },
+        "description": {
+          "description": "The table's bullet lines from README.md, verbatim markdown, joined by a newline. An empty string when README.md has none.",
+          "type": "string"
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/column" }
+        }
+      }
+    },
+    "column": {
+      "type": "object",
+      "required": ["column", "type", "description", "foreign_key", "required"],
+      "additionalProperties": false,
+      "properties": {
+        "column": { "$ref": "#/$defs/name" },
+        "type": { "enum": ["serial", "bigint", "int", "float", "text", "date", "boolean"] },
+        "description": {
+          "description": "The description cell of the column's row in README.md, verbatim markdown.",
+          "type": "string"
+        },
+        "foreign_key": {
+          "description": "The table name that the foreign key cell links to (GdmHelpers.extract), or null.",
+          "anyOf": [{ "$ref": "#/$defs/name" }, { "type": "null" }]
+        },
+        "required": { "type": "boolean" }
+      }
+    }
+  }
+}
