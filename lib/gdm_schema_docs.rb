@@ -1,5 +1,4 @@
 require "digest"
-require "fileutils"
 require "json"
 require "json_schemer"
 require "open3"
@@ -159,7 +158,8 @@ module GdmSchemaDocs
     staging = dest.parent + ".#{dest.basename}.staging-#{Process.pid}"
     staging.mkdir
     (staging + FILE_NAME).write(json)
-    FileUtils.cp(SCHEMA_PATH, staging + SCHEMA_PATH.basename)
+    # write, not FileUtils.cp: cp keeps the checkout's mode bits, and the share's readers need the share's defaults.
+    (staging + SCHEMA_PATH.basename).binwrite(SCHEMA_PATH.binread)
 
     expected.each do |name, sha|
       actual = Digest::SHA256.file(staging + name).hexdigest
