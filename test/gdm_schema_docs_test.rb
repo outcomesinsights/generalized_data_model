@@ -80,7 +80,7 @@ class GdmSchemaDocsTest < Minitest::Test
     assert_match(/\A- One row for each \[clinical_codes\]\(README.md#clinical_codes\) record\n/, observations["description"])
     assert_equal 53, observations["columns"].length
     assert_equal({ "column" => "id", "type" => "bigint", "description" => "Surrogate key for record",
-                   "foreign_key" => nil, "required" => true, "source_table" => "clinical_codes", "source_column" => "id" },
+                   "foreign_key" => "clinical_codes", "required" => true, "source_table" => "clinical_codes", "source_column" => "id" },
                  column("observations", "id"))
     assert_equal({ "column" => "context_start_date", "type" => "date", "description" => "Start date of the context (yyyy-mm-dd)",
                    "foreign_key" => nil, "required" => false, "source_table" => "contexts", "source_column" => "start_date" },
@@ -208,7 +208,7 @@ class GdmSchemaDocsTest < Minitest::Test
   end
 
   # A wide.md for mini's things table: SQL that selects t.id, and the rows.
-  def mini_wide(rows = "| id | bigint | Key | | x | things | id |")
+  def mini_wide(rows = "| id | bigint | Key | [things](README.md#things) | x | things | id |")
     "```sql\nCREATE TABLE wide_things AS\n\tSELECT\n\t\tt.id\n\tFROM things AS t\n;\n```\n\n" \
       "### [wide_things](#wide_things)\n\n- Wide\n\n" \
       "| column | type | description | foreign key | required | source table | source column |\n" \
@@ -224,7 +224,7 @@ class GdmSchemaDocsTest < Minitest::Test
     built = build_mini("| id | serial | Key | | x |")
     assert_empty GdmSchemaDocs.validation_errors(built)
     assert_equal [%w[things README.md], %w[wide_things wide.md]], built["tables"].map { |t| t.values_at("table", "document") }
-    assert_equal({ "column" => "id", "type" => "bigint", "description" => "Key", "foreign_key" => nil, "required" => true,
+    assert_equal({ "column" => "id", "type" => "bigint", "description" => "Key", "foreign_key" => "things", "required" => true,
                    "source_table" => "things", "source_column" => "id" }, built["tables"][1]["columns"][0])
   end
 
@@ -235,7 +235,7 @@ class GdmSchemaDocsTest < Minitest::Test
 
   def test_wide_md_that_disagrees_raises
     error = assert_raises(GdmSchemaDocs::WideError) do
-      build_mini("| id | serial | Key | | x |", mini_wide("| id | serial | Key | | x | things | id |"))
+      build_mini("| id | serial | Key | | x |", mini_wide("| id | serial | Key | [things](README.md#things) | x | things | id |"))
     end
     assert_match(/wide_things.id: the type is serial, expected bigint/, error.message)
   end

@@ -70,12 +70,32 @@ class GdmWideTest < Minitest::Test
     end
   end
 
-  def test_every_foreign_key_is_the_source_foreign_key
+  # The source column's foreign key, except that a copied `id` refers to a row of its source
+  # table, so its foreign key is that table.
+  def test_every_foreign_key_is_the_source_foreign_key_or_the_table_of_a_copied_id
     each_wide_column do |t, c|
-      source = readme_column(GdmWide.source_table(c), GdmWide.source_column(c))
-      assert_equal [source.foreign_key], [c.foreign_key], "#{t.name}.#{c.name}"
-      assert_equal source.foreign_key_cell.to_s.gsub("](#", "](README.md#"), c.foreign_key_cell.to_s, "#{t.name}.#{c.name}"
+      source_table = GdmWide.source_table(c)
+      source = readme_column(source_table, GdmWide.source_column(c))
+      if source.name == "id"
+        assert_equal ["[#{source_table}](README.md##{source_table})", source_table],
+                     [c.foreign_key_cell, c.foreign_key], "#{t.name}.#{c.name}"
+      else
+        assert_equal [source.foreign_key], [c.foreign_key], "#{t.name}.#{c.name}"
+        assert_equal source.foreign_key_cell.to_s.gsub("](#", "](README.md#"), c.foreign_key_cell.to_s, "#{t.name}.#{c.name}"
+      end
     end
+  end
+
+  def test_the_copied_ids
+    copied = wide_tables.flat_map do |t|
+      t.columns.select { |c| GdmWide.source_column(c) == "id" }.map { |c| [t.name, c.name, c.foreign_key] }
+    end
+    assert_equal [%w[observations id clinical_codes], %w[observations context_id contexts],
+                  %w[observations collection_id collections],
+                  %w[observations drug_exposure_detail_id drug_exposure_details],
+                  %w[observations admission_detail_id admission_details],
+                  %w[observations measurement_detail_id measurement_details],
+                  %w[supplemented_payer_reimbursements id payer_reimbursements]], copied
   end
 
   # Required only when the source column is required and comes from the base table; the other
@@ -146,7 +166,7 @@ class GdmWideTest < Minitest::Test
   MD
 
   MINI_ROWS = [
-    "| id | bigint | Key | | x | things | id |",
+    "| id | bigint | Key | [things](README.md#things) | x | things | id |",
     "| owner_id | bigint | The owner | [owners](README.md#owners) | x | things | owner_id |",
     "| label | text | A label | | | things | label |",
     "| owner_name | text | Name of the owner | | | owners | name |"
@@ -187,7 +207,7 @@ class GdmWideTest < Minitest::Test
   end
 
   def test_a_serial_type_kept
-    assert_includes mini_problems(with_row(0, "| id | serial | Key | | x | things | id |")),
+    assert_includes mini_problems(with_row(0, "| id | serial | Key | [things](README.md#things) | x | things | id |")),
                     "wide_things.id: the type is serial, expected bigint"
   end
 
@@ -201,6 +221,11 @@ class GdmWideTest < Minitest::Test
     assert_includes problems, 'wide_things.owner_id: the foreign key cell is "", expected "[owners](README.md#owners)"'
   end
 
+  def test_a_copied_id_without_the_foreign_key_of_its_table
+    problems = mini_problems(with_row(0, "| id | bigint | Key | | x | things | id |"))
+    assert_includes problems, 'wide_things.id: the foreign key cell is "", expected "[things](README.md#things)"'
+  end
+
   def test_an_extra_foreign_key
     problems = mini_problems(with_row(2, "| label | text | A label | [owners](README.md#owners) | | things | label |"))
     assert_includes problems, 'wide_things.label: the foreign key cell is "[owners](README.md#owners)", expected ""'
@@ -212,7 +237,7 @@ class GdmWideTest < Minitest::Test
   end
 
   def test_a_required_base_column_not_marked
-    assert_includes mini_problems(with_row(0, "| id | bigint | Key | | | things | id |")),
+    assert_includes mini_problems(with_row(0, "| id | bigint | Key | [things](README.md#things) | | things | id |")),
                     'wide_things.id: the required cell is "", expected "x"'
   end
 

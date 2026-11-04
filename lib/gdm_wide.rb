@@ -48,6 +48,13 @@ module GdmWide
     cell.to_s.gsub("](#", "](README.md#")
   end
 
+  # The foreign key cell of a wide column that copies source, a README.md column of source_table:
+  # the source column's foreign key, with links to README.md. A copied `id` refers to a row of
+  # its table, so its foreign key is that table.
+  def self.wide_foreign_key_cell(source_table, source)
+    source.name == "id" ? "[#{source_table}](README.md##{source_table})" : readme_link(source.foreign_key_cell)
+  end
+
   # The type of a wide column whose source column has README type `type`. A copied surrogate
   # key is not a serial.
   def self.wide_type(type)
@@ -113,7 +120,7 @@ module GdmWide
 
         type = wide_type(source.type)
         problems << "#{where}: the type is #{column.type}, expected #{type}" unless column.type == type
-        fk = readme_link(source.foreign_key_cell)
+        fk = wide_foreign_key_cell(source_table(column), source)
         unless column.foreign_key_cell.to_s == fk
           problems << "#{where}: the foreign key cell is #{column.foreign_key_cell.inspect}, expected #{fk.inspect}"
         end
