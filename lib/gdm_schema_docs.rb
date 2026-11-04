@@ -4,24 +4,40 @@ require "json_schemer"
 require "open3"
 require "pathname"
 require_relative "gdm_readme"
+require_relative "gdm_wide"
 
-# Makes gdm_schema_docs.json, the documentation of each GDM table and column, from README.md,
-# and publishes it to a dated directory on samba.
+# Makes gdm_schema_docs.json, the documentation of each GDM table and column (from README.md)
+# and of each GDM Wide table and column (from wide.md), and publishes it to a dated directory on
+# samba.
 #
 # The format is a contract with roobetl, which ships the file in each GDM dataset and stops on
 # any other format or format_version. schemas/gdm_schema_docs.schema.json describes it:
 #
-#   { "format": "gdm-schema-docs", "format_version": 1,
-#     "source": { "commit": "<git sha of HEAD>", "readme_sha256": "<sha256 of README.md>" },
-#     "tables": [ { "table": "patients", "description": "<bullet lines, joined by newline>",
+#   { "format": "gdm-schema-docs", "format_version": 2,
+#     "source": { "commit": "<git sha of HEAD>", "readme_sha256": "<sha256 of README.md>",
+#                 "wide_sha256": "<sha256 of wide.md>" },
+#     "tables": [ { "table": "patients", "document": "README.md",
+#                   "description": "<bullet lines, joined by newline>",
 #                   "columns": [ { "column": "id", "type": "serial",
 #                                  "description": "Surrogate key for record",
-#                                  "foreign_key": null, "required": true } ] } ] }
+#                                  "foreign_key": null, "required": true,
+#                                  "source_table": null, "source_column": null } ] },
+#                 { "table": "observations", "document": "wide.md", "description": "...",
+#                   "columns": [ { "column": "context_start_date", "type": "date",
+#                                  "description": "Start date of the context (yyyy-mm-dd)",
+#                                  "foreign_key": null, "required": false,
+#                                  "source_table": "contexts", "source_column": "start_date" } ] } ] }
 #
-# Every key is always present. Tables and columns keep README order.
+# Every key is always present. The README tables come first, in README order, and the wide
+# tables follow, in wide.md order. Columns keep the order of their document. source_table and
+# source_column are null for a README table. For a wide table they name the README table and
+# column that the value comes from. Version 1 had only the README tables, and had no
+# wide_sha256, document, source_table or source_column.
 module GdmSchemaDocs
   FORMAT = "gdm-schema-docs".freeze
-  FORMAT_VERSION = 1
+  FORMAT_VERSION = 2
+  README = "README.md".freeze
+  WIDE = "wide.md".freeze
   FILE_NAME = "gdm_schema_docs.json".freeze
   ROOT = Pathname.new(File.expand_path("..", __dir__))
   SCHEMA_PATH = ROOT + "schemas" + "gdm_schema_docs.schema.json"
@@ -30,55 +46,91 @@ module GdmSchemaDocs
   # README.md has a row or a table that does not fit the format. The message names it.
   class ReadmeError < StandardError; end
 
+  # wide.md has a row or a table that does not fit the format, or it disagrees with README.md
+  # or with its own SQL (GdmWide.problems). The message names it.
+  class WideError < StandardError; end
+
   # The publish did not happen, or a published copy is wrong. The message says why.
   class PublishRefused < StandardError; end
 
-  # The document for README.md's text, stamped with commit. Raises ReadmeError when a row
-  # does not fit the format.
-  def self.build(readme_text, commit:)
-    tables = GdmReadme.parse(readme_text)
-    raise ReadmeError, "README.md has no tables" if tables.empty?
+  # The document for the text of README.md and wide.md, stamped with commit. Raises ReadmeError
+  # when a README.md row does not fit the format, and WideError when a wide.md row does not fit
+  # the format or wide.md disagrees with README.md.
+  def self.build(readme_text, wide_text, commit:)
+    readme_tables = GdmReadme.parse(readme_text)
+    raise ReadmeError, "README.md has no tables" if readme_tables.empty?
 
-    duplicates = tables.map(&:name).tally.select { |_, n| n > 1 }.keys
-    raise ReadmeError, "README.md has more than one table named #{duplicates.join(', ')}" unless duplicates.empty?
+    # The README rows first: GdmWide.problems reads them, so their format errors come first.
+    readme_docs = readme_tables.map { |table| table_doc(table, README) }
+
+    wide_tables = GdmWide.parse(wide_text)
+    raise WideError, "wide.md has no tables" if wide_tables.empty?
+
+    problems = begin
+      GdmWide.problems(readme_tables, wide_text)
+    rescue GdmWide::SqlError => e
+      raise WideError, "wide.md: #{e.message}"
+    end
+    raise WideError, "wide.md disagrees with README.md or with its SQL: #{problems.join('; ')}" unless problems.empty?
+
+    duplicates = (readme_tables + wide_tables).map(&:name).tally.select { |_, n| n > 1 }.keys
+    raise ReadmeError, "README.md and wide.md have more than one table named #{duplicates.join(', ')}" unless duplicates.empty?
 
     {
       "format" => FORMAT,
       "format_version" => FORMAT_VERSION,
-      "source" => { "commit" => commit, "readme_sha256" => Digest::SHA256.hexdigest(readme_text) },
-      "tables" => tables.map { |table| table_doc(table) }
+      "source" => { "commit" => commit, "readme_sha256" => Digest::SHA256.hexdigest(readme_text),
+                    "wide_sha256" => Digest::SHA256.hexdigest(wide_text) },
+      "tables" => readme_docs + wide_tables.map { |table| table_doc(table, WIDE) }
     }
   end
 
-  def self.table_doc(table)
-    raise ReadmeError, "table #{table.name.inspect} has no column rows" if table.columns.empty?
+  # The error class and the allowed cell counts of a row in document.
+  def self.row_rules(document)
+    document == WIDE ? [WideError, [GdmWide::CELLS]] : [ReadmeError, [4, 5]]
+  end
+
+  def self.table_doc(table, document)
+    error, = row_rules(document)
+    raise error, "#{document}: table #{table.name.inspect} has no column rows" if table.columns.empty?
 
     names = table.columns.map(&:name).tally.select { |_, n| n > 1 }.keys
-    raise ReadmeError, "table #{table.name} has more than one column named #{names.join(', ')}" unless names.empty?
+    raise error, "#{document}: table #{table.name} has more than one column named #{names.join(', ')}" unless names.empty?
 
     {
       "table" => table.name,
+      "document" => document,
       "description" => table.description_lines.join("\n"),
-      "columns" => table.columns.map { |column| column_doc(column) }
+      "columns" => table.columns.map { |column| column_doc(column, document) }
     }
   end
 
-  def self.column_doc(column)
-    where = "#{column.table}.#{column.name}"
-    unless [4, 5].include?(column.cells.length)
-      raise ReadmeError, "#{where}: the row has #{column.cells.length} cells, expected 4 or 5: #{column.cells.inspect}"
+  def self.column_doc(column, document)
+    where = "#{document}: #{column.table}.#{column.name}"
+    error, cell_counts = row_rules(document)
+    unless cell_counts.include?(column.cells.length)
+      raise error, "#{where}: the row has #{column.cells.length} cells, expected #{cell_counts.join(' or ')}: #{column.cells.inspect}"
     end
     unless [nil, "", "x"].include?(column.required_cell)
-      raise ReadmeError, "#{where}: the required cell is #{column.required_cell.inspect}, expected \"x\" or empty"
+      raise error, "#{where}: the required cell is #{column.required_cell.inspect}, expected \"x\" or empty"
     end
 
+    wide = document == WIDE
     {
       "column" => column.name,
       "type" => column.type,
       "description" => column.comment.to_s,
       "foreign_key" => column.foreign_key,
-      "required" => column.required?
+      "required" => column.required?,
+      "source_table" => wide ? GdmWide.source_table(column) : nil,
+      "source_column" => wide ? GdmWide.source_column(column) : nil
     }
+  end
+
+  # The document for the README.md and wide.md of repo, stamped with commit.
+  def self.build_repo(repo, commit:)
+    repo = Pathname.new(repo)
+    build(File.read(repo + README, encoding: "UTF-8"), File.read(repo + WIDE, encoding: "UTF-8"), commit: commit)
   end
 
   def self.schemer
@@ -100,10 +152,10 @@ module GdmSchemaDocs
     out
   end
 
-  # Writes the document for repo's README.md and HEAD to path, after it validates.
+  # Writes the document for repo's README.md, wide.md and HEAD to path, after it validates.
   def self.build_file(repo, path)
     repo = Pathname.new(repo)
-    doc = build(File.read(repo + "README.md", encoding: "UTF-8"), commit: git(repo, "rev-parse", "HEAD").strip)
+    doc = build_repo(repo, commit: git(repo, "rev-parse", "HEAD").strip)
     errors = validation_errors(doc)
     raise ReadmeError, "the document does not match the schema: #{errors.join('; ')}" unless errors.empty?
 
@@ -124,8 +176,8 @@ module GdmSchemaDocs
   end
 
   # Publishes gdm_schema_docs.json and the schema to dest_dir(root, time) and returns that
-  # directory. It refuses, and writes nothing, when README.md differs from HEAD (so the commit
-  # stamp is true), when the document does not match the schema, or when the directory exists.
+  # directory. It refuses, and writes nothing, when README.md or wide.md differs from HEAD (so the
+  # commit stamp is true), when the document does not match the schema, or when the directory exists.
   # It writes into a hidden staging directory and checks the copies before it renames the
   # staging directory to the dated name, so a reader never sees a dated directory with a bad copy.
   def self.publish(repo:, root:, time:, log: method(:puts))
@@ -133,15 +185,16 @@ module GdmSchemaDocs
     root = Pathname.new(root)
     dest = dest_dir(root, time)
 
-    git(repo, "ls-files", "--error-unmatch", "README.md")
-    dirty = git(repo, "status", "--porcelain", "--", "README.md")
-    raise PublishRefused, "README.md differs from HEAD; commit it first (#{dirty.strip})" unless dirty.empty?
+    [README, WIDE].each do |name|
+      git(repo, "ls-files", "--error-unmatch", name)
+      dirty = git(repo, "status", "--porcelain", "--", name)
+      raise PublishRefused, "#{name} differs from HEAD; commit it first (#{dirty.strip})" unless dirty.empty?
+    end
     raise PublishRefused, "#{dest} exists already; a published directory is never overwritten" if dest.exist?
     raise PublishRefused, "#{root.parent} is not a directory; is the share there?" unless root.parent.directory?
 
     commit = git(repo, "rev-parse", "HEAD").strip
-    readme = File.read(repo + "README.md", encoding: "UTF-8")
-    doc = build(readme, commit: commit)
+    doc = build_repo(repo, commit: commit)
     errors = validation_errors(doc)
     raise PublishRefused, "the document does not match the schema: #{errors.join('; ')}" unless errors.empty?
 
@@ -152,6 +205,7 @@ module GdmSchemaDocs
     }
     log.call("commit #{commit}")
     log.call("readme_sha256 #{doc['source']['readme_sha256']}")
+    log.call("wide_sha256 #{doc['source']['wide_sha256']}")
     log.call("tables #{doc['tables'].length}, columns #{doc['tables'].sum { |t| t['columns'].length }}")
 
     dest.parent.mkpath

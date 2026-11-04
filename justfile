@@ -22,6 +22,6 @@ convert:
     bundle exec ruby convert_to_schema.rb
     bundle exec ruby bin/gdm_schema_docs build
 
-# Publish gdm_schema_docs.json and its JSON Schema to /mnt/samba/data/reference/gdm_documentation/<YYYYmmdd>/<HHMMSS>/ (GDM_DOCS_PUBLISH_ROOT overrides the root). Refuses when README.md differs from HEAD. Logs to claude_stuff/publish-<timestamp>.log
+# Publish gdm_schema_docs.json and its JSON Schema to /mnt/samba/data/reference/gdm_documentation/<YYYYmmdd>/<HHMMSS>/ (GDM_DOCS_PUBLISH_ROOT overrides the root). Refuses when README.md or wide.md differs from HEAD. Logs to claude_stuff/publish-<timestamp>.log
 publish-docs:
     bundle exec ruby bin/gdm_schema_docs publish

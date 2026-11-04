@@ -1,17 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/outcomesinsights/generalized_data_model/schemas/gdm_schema_docs.schema.json",
-  "title": "gdm-schema-docs, format version 1",
-  "description": "gdm_schema_docs.json: the documentation of each GDM table and column, made from README.md by bin/gdm_schema_docs (lib/gdm_schema_docs.rb). roobetl ships it in each GDM dataset. Readers stop on any format or format_version that they do not know. Every key is always present. Tables and columns keep README order.",
+  "title": "gdm-schema-docs, format version 2",
+  "description": "gdm_schema_docs.json: the documentation of each GDM table and column (from README.md) and of each GDM Wide table and column (from wide.md), made by bin/gdm_schema_docs (lib/gdm_schema_docs.rb). roobetl ships it in each GDM dataset. Readers stop on any format or format_version that they do not know. Every key is always present. The README.md tables come first, in README order, and the wide.md tables follow, in wide.md order. Columns keep the order of their document.",
   "type": "object",
   "required": ["format", "format_version", "source", "tables"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "gdm-schema-docs" },
-    "format_version": { "const": 1 },
+    "format_version": { "const": 2 },
     "source": {
       "type": "object",
-      "required": ["commit", "readme_sha256"],
+      "required": ["commit", "readme_sha256", "wide_sha256"],
       "additionalProperties": false,
       "properties": {
         "commit": {
@@ -21,6 +21,11 @@
         },
         "readme_sha256": {
           "description": "The SHA-256 of the bytes of README.md that the file was made from.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "wide_sha256": {
+          "description": "The SHA-256 of the bytes of wide.md that the file was made from.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         }
@@ -36,12 +41,16 @@
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
     "table": {
       "type": "object",
-      "required": ["table", "description", "columns"],
+      "required": ["table", "document", "description", "columns"],
       "additionalProperties": false,
       "properties": {
         "table": { "$ref": "#/$defs/name" },
+        "document": {
+          "description": "The file that documents the table: README.md for a GDM table, wide.md for a GDM Wide table.",
+          "enum": ["README.md", "wide.md"]
+        },
         "description": {
-          "description": "The table's bullet lines from README.md, verbatim markdown, joined by a newline. An empty string when README.md has none.",
+          "description": "The table's bullet lines from its document, verbatim markdown, joined by a newline. An empty string when the document has none.",
           "type": "string"
         },
         "columns": {
@@ -49,24 +58,73 @@
           "minItems": 1,
           "items": { "$ref": "#/$defs/column" }
         }
+      },
+      "if": { "properties": { "document": { "const": "wide.md" } } },
+      "then": {
+        "properties": {
+          "columns": { "items": { "$ref": "#/$defs/wide_source" } }
+        }
+      },
+      "else": {
+        "properties": {
+          "columns": { "items": { "$ref": "#/$defs/readme_source" } }
+        }
       }
     },
     "column": {
       "type": "object",
-      "required": ["column", "type", "description", "foreign_key", "required"],
+      "required": [
+        "column",
+        "type",
+        "description",
+        "foreign_key",
+        "required",
+        "source_table",
+        "source_column"
+      ],
       "additionalProperties": false,
       "properties": {
         "column": { "$ref": "#/$defs/name" },
-        "type": { "enum": ["serial", "bigint", "int", "float", "text", "date", "boolean"] },
+        "type": {
+          "enum": [
+            "serial",
+            "bigint",
+            "int",
+            "float",
+            "text",
+            "date",
+            "boolean"
+          ]
+        },
         "description": {
-          "description": "The description cell of the column's row in README.md, verbatim markdown.",
+          "description": "The description cell of the column's row in its document, verbatim markdown.",
           "type": "string"
         },
         "foreign_key": {
           "description": "The table name that the foreign key cell links to (GdmHelpers.extract), or null.",
           "anyOf": [{ "$ref": "#/$defs/name" }, { "type": "null" }]
         },
-        "required": { "type": "boolean" }
+        "required": { "type": "boolean" },
+        "source_table": {
+          "description": "For a wide.md column, the README.md table that the value comes from. Null for a README.md column.",
+          "anyOf": [{ "$ref": "#/$defs/name" }, { "type": "null" }]
+        },
+        "source_column": {
+          "description": "For a wide.md column, the column of source_table that the value comes from. Null for a README.md column.",
+          "anyOf": [{ "$ref": "#/$defs/name" }, { "type": "null" }]
+        }
+      }
+    },
+    "wide_source": {
+      "properties": {
+        "source_table": { "$ref": "#/$defs/name" },
+        "source_column": { "$ref": "#/$defs/name" }
+      }
+    },
+    "readme_source": {
+      "properties": {
+        "source_table": { "type": "null" },
+        "source_column": { "type": "null" }
       }
     }
   }
