@@ -167,7 +167,7 @@ Note that in April 2023, we removed the patient_details table from the data mode
 ### [measurement_details](#measurement_details)
 
 - Stores additional information related to measurements, observations, status, and specifications
-- Text-based vocabularies are sufficient, but could also be mapped to LOINC and stored in the [mappings](#mappings) table(e.g., laboratory data indexed by text names for the lab results)
+- Text-based vocabularies are sufficient, but could also be mapped to LOINC and stored in the mappings table (e.g., laboratory data indexed by text names for the lab results)
 - Other vocabularies should be included in their original system (e.g., oncology may be comprised of separate vocabularies for location, histology, grade, behavior, etc.)
   - This could be implemented by making variable names a vocabulary in themselves, depending on the use case
 
