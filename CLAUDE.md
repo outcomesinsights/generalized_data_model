@@ -38,8 +38,8 @@ bundle exec ruby convert_to_schema.rb
 # Publish gdm_schema_docs.json and its JSON Schema to samba (refuses when README.md or wide.md differs from HEAD)
 just publish-docs
 
-# Lint markdown
-bundle exec mdl README.md
+# Lint markdown (README.md and wide.md; `just lint` does both)
+bundle exec mdl --style style.rb README.md wide.md
 ```
 
 ## Relationships

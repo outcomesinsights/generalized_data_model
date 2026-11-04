@@ -12,7 +12,7 @@ bundle-update *ARGS:
 # The full local CI equivalent: what CI runs and what the pre-push hook runs, no more and no less
 ci: lint convert test
 
-# Lint the README (mdl --style style.rb via check_readme.sh)
+# Lint README.md and wide.md (mdl --style style.rb via check_readme.sh)
 lint:
     sh check_readme.sh
 

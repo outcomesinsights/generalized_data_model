@@ -120,7 +120,7 @@ class GdmWideTest < Minitest::Test
 
   # The select list read from the SQL text with a plain regexp, without GdmWide.sql_tables.
   def test_the_select_lists_read_without_the_parser
-    lists = wide_text.scan(/^\tSELECT\n(.*?)^\tFROM/m).map { |(body)| body.lines.map { |l| l.strip.chomp(",") } }
+    lists = wide_text.scan(/^  SELECT\n(.*?)^  FROM/m).map { |(body)| body.lines.map { |l| l.strip.chomp(",") } }
     assert_equal 2, lists.length
     observations, supplemented = lists
     assert_equal observations.map { |item| item.split(/\s+AS\s+|\./).last },

@@ -5,7 +5,8 @@ name: CI
 #
 # paths-ignore skips a run only when EVERY changed file matches. Deliberately
 # NOT `*.md`: README.md is the schema source converter.rb and convert_to_schema.rb
-# parse, and the one file `just lint` checks. Only files nothing reads are listed.
+# parse, and README.md and wide.md are the files `just lint` checks. Only files
+# nothing reads are listed.
 on:
   push:
     branches: [main]

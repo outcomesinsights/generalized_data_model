@@ -100,7 +100,7 @@ class GdmSchemaDocsTest < Minitest::Test
     assert_equal readme_columns + %w[collection_id clinical_code_concept_id clinical_code_source_value clinical_code_vocabulary_id
                                      start_date end_date source_type_concept_id record_type_concept_id],
                  spr["columns"].map { |c| c["column"] }
-    assert_equal ["bigint", false, "payer_reimbursements", "id"],
+    assert_equal ["bigint", true, "payer_reimbursements", "id"],
                  column("supplemented_payer_reimbursements", "id").values_at("type", "required", "source_table", "source_column")
     assert_equal ["information_periods", "payer_reimbursements"],
                  column("supplemented_payer_reimbursements", "information_period_id").values_at("foreign_key", "source_table")
