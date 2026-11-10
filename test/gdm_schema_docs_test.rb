@@ -6,10 +6,11 @@ require "fileutils"
 class GdmSchemaDocsTest < Minitest::Test
   README = File.expand_path("../README.md", __dir__)
   WIDE = File.expand_path("../wide.md", __dir__)
+  ETL = File.expand_path("../etl.md", __dir__)
   COMMIT = "0123456789abcdef0123456789abcdef01234567".freeze
 
   def doc
-    @doc ||= GdmSchemaDocs.build(File.read(README, encoding: "UTF-8"), File.read(WIDE, encoding: "UTF-8"), commit: COMMIT)
+    @doc ||= GdmSchemaDocs.build(*[README, WIDE, ETL].map { |f| File.read(f, encoding: "UTF-8") }, commit: COMMIT)
   end
 
   def table(name)
@@ -25,9 +26,10 @@ class GdmSchemaDocsTest < Minitest::Test
   def test_top_level_keys_and_stamp
     assert_equal %w[format format_version source tables], doc.keys
     assert_equal "gdm-schema-docs", doc["format"]
-    assert_equal 2, doc["format_version"]
+    assert_equal 3, doc["format_version"]
     assert_equal({ "commit" => COMMIT, "readme_sha256" => Digest::SHA256.file(README).hexdigest,
-                   "wide_sha256" => Digest::SHA256.file(WIDE).hexdigest }, doc["source"])
+                   "wide_sha256" => Digest::SHA256.file(WIDE).hexdigest,
+                   "etl_sha256" => Digest::SHA256.file(ETL).hexdigest }, doc["source"])
   end
 
   def tables_of(document)
@@ -35,15 +37,19 @@ class GdmSchemaDocsTest < Minitest::Test
   end
 
   # The table names and their order, read from the headings without the parser: the README
-  # tables, then the wide tables (the wide.md headings that are links, not the version headings).
+  # tables, then the wide tables (the wide.md headings that are links, not the version headings),
+  # then the ETL tables.
   def test_every_table_in_document_order
     readme = File.readlines(README).grep(/^### /).map { |l| GdmHelpers.extract(l) }
     wide = File.readlines(WIDE).grep(/^### \[/).map { |l| GdmHelpers.extract(l) }
-    assert_equal readme + wide, doc["tables"].map { |t| t["table"] }
+    etl = File.readlines(ETL).grep(/^### /).map { |l| GdmHelpers.extract(l) }
+    assert_equal readme + wide + etl, doc["tables"].map { |t| t["table"] }
     assert_equal readme, tables_of("README.md").map { |t| t["table"] }
-    assert_includes readme, "etl_vocabulary_ids"
-    assert_equal 19, readme.length
+    assert_equal etl, tables_of("etl.md").map { |t| t["table"] }
+    assert_equal 15, readme.length
     assert_equal %w[observations supplemented_payer_reimbursements], wide
+    assert_equal 21, etl.length
+    assert etl.all? { |name| name.start_with?("etl_") }
   end
 
   # The number of column rows of a document, counted without the parser: table lines that are
@@ -55,6 +61,7 @@ class GdmSchemaDocsTest < Minitest::Test
   def test_every_column
     assert_equal row_count(README), tables_of("README.md").sum { |t| t["columns"].length }
     assert_equal row_count(WIDE), tables_of("wide.md").sum { |t| t["columns"].length }
+    assert_equal row_count(ETL), tables_of("etl.md").sum { |t| t["columns"].length }
   end
 
   def test_every_key_always_present
@@ -67,8 +74,8 @@ class GdmSchemaDocsTest < Minitest::Test
     end
   end
 
-  def test_readme_columns_have_no_source
-    tables_of("README.md").flat_map { |t| t["columns"] }.each do |c|
+  def test_readme_and_etl_columns_have_no_source
+    (tables_of("README.md") + tables_of("etl.md")).flat_map { |t| t["columns"] }.each do |c|
       assert_nil c["source_table"], c["column"]
       assert_nil c["source_column"], c["column"]
     end
@@ -143,6 +150,21 @@ class GdmSchemaDocsTest < Minitest::Test
     assert_equal 14, table("clinical_codes")["columns"].length
   end
 
+  def test_etl_information_types
+    t = table("etl_information_types")
+    assert_equal "etl.md", t["document"]
+    assert_equal %w[information_type_concept_id information_type n_rows], t["columns"].map { |c| c["column"] }
+    assert_equal ["bigint", "concept", true], column("etl_information_types", "information_type_concept_id").values_at("type", "foreign_key", "required")
+  end
+
+  def test_etl_json_column
+    assert_equal ["json", nil, false], column("etl_source_tables", "derived_from").values_at("type", "foreign_key", "required")
+  end
+
+  def test_etl_vocabulary_ids_links_to_readme
+    assert_match(/(README.md#clinical_codes)/, table("etl_vocabulary_ids")["description"])
+  end
+
   def test_nested_bullets_are_verbatim
     assert_includes table("collections")["description"].split("\n"),
                     "  - Use claim from and thru date for start and end date, if available"
@@ -188,6 +210,24 @@ class GdmSchemaDocsTest < Minitest::Test
     refute_empty GdmSchemaDocs.validation_errors(bad)
   end
 
+  def test_schema_rejects_a_missing_etl_sha256
+    bad = JSON.parse(GdmSchemaDocs.to_json(doc))
+    bad["source"].delete("etl_sha256")
+    refute_empty GdmSchemaDocs.validation_errors(bad)
+  end
+
+  def test_schema_rejects_an_etl_column_with_a_source
+    bad = JSON.parse(GdmSchemaDocs.to_json(doc))
+    bad["tables"].find { |t| t["document"] == "etl.md" }["columns"][0]["source_table"] = "patients"
+    refute_empty GdmSchemaDocs.validation_errors(bad)
+  end
+
+  def test_schema_rejects_an_unknown_type
+    bad = JSON.parse(GdmSchemaDocs.to_json(doc))
+    bad["tables"][0]["columns"][0]["type"] = "jsonb"
+    refute_empty GdmSchemaDocs.validation_errors(bad)
+  end
+
   def test_schema_rejects_a_string_required
     bad = JSON.parse(GdmSchemaDocs.to_json(doc))
     bad["tables"][0]["columns"][0]["required"] = "x"
@@ -196,7 +236,7 @@ class GdmSchemaDocsTest < Minitest::Test
 
   def test_schema_rejects_another_format_version
     bad = JSON.parse(GdmSchemaDocs.to_json(doc))
-    bad["format_version"] = 1
+    bad["format_version"] = 2
     refute_empty GdmSchemaDocs.validation_errors(bad)
   end
 
@@ -216,14 +256,21 @@ class GdmSchemaDocsTest < Minitest::Test
       "## Versions\n\n### 1.0.0 - 2024-02-01\n\n- Original implementation\n"
   end
 
-  def build_mini(readme_rows, wide = mini_wide, bullets: "- A table\n")
-    GdmSchemaDocs.build(mini(readme_rows, bullets: bullets), wide, commit: COMMIT)
+  # An etl.md with one table, etl_things.
+  def mini_etl(rows = "| n_rows | bigint | Count | | x |", name: "etl_things")
+    "# ETL\n\n### [#{name}](##{name})\n\n- ETL\n\n| column | type | description | foreign key (FK) | required |\n" \
+      "| ------ | ---- | ----------- | ---------------- | -------- |\n#{rows}\n"
+  end
+
+  def build_mini(readme_rows, wide = mini_wide, etl = mini_etl, bullets: "- A table\n")
+    GdmSchemaDocs.build(mini(readme_rows, bullets: bullets), wide, etl, commit: COMMIT)
   end
 
   def test_mini_wide_table
     built = build_mini("| id | serial | Key | | x |")
     assert_empty GdmSchemaDocs.validation_errors(built)
-    assert_equal [%w[things README.md], %w[wide_things wide.md]], built["tables"].map { |t| t.values_at("table", "document") }
+    assert_equal [%w[things README.md], %w[wide_things wide.md], %w[etl_things etl.md]],
+                 built["tables"].map { |t| t.values_at("table", "document") }
     assert_equal({ "column" => "id", "type" => "bigint", "description" => "Key", "foreign_key" => "things", "required" => true,
                    "source_table" => "things", "source_column" => "id" }, built["tables"][1]["columns"][0])
   end
@@ -252,6 +299,29 @@ class GdmSchemaDocsTest < Minitest::Test
     assert_match(/more than one table named things/, error.message)
   end
 
+  def test_etl_md_without_tables_raises
+    error = assert_raises(GdmSchemaDocs::EtlError) { build_mini("| id | serial | Key | | x |", mini_wide, "# Nothing\n") }
+    assert_match(/etl.md has no tables/, error.message)
+  end
+
+  def test_etl_md_table_without_etl_prefix_raises
+    error = assert_raises(GdmSchemaDocs::EtlError) { build_mini("| id | serial | Key | | x |", mini_wide, mini_etl(name: "things")) }
+    assert_match(/do not start with etl_: things/, error.message)
+  end
+
+  def test_etl_md_row_with_wrong_cell_count_raises
+    error = assert_raises(GdmSchemaDocs::EtlError) { build_mini("| id | serial | Key | | x |", mini_wide, mini_etl("| n_rows | bigint |")) }
+    assert_match(/etl.md: etl_things\.n_rows: the row has 2 cells/, error.message)
+  end
+
+  def test_a_readme_table_named_like_an_etl_table_raises
+    error = assert_raises(GdmSchemaDocs::ReadmeError) do
+      GdmSchemaDocs.build(mini("| id | serial | Key | | x |").gsub("things", "etl_things"),
+                          mini_wide.gsub("things", "etl_things").gsub("wide_etl_things", "wide_things"), mini_etl, commit: COMMIT)
+    end
+    assert_match(/more than one table named etl_things/, error.message)
+  end
+
   def test_table_without_bullets_has_empty_description
     built = build_mini("| id | serial | Key | | x |", bullets: "")
     assert_equal "", built["tables"][0]["description"]
@@ -273,10 +343,10 @@ class GdmSchemaDocsTest < Minitest::Test
   def setup_repo
     @repo = Dir.mktmpdir("gdm_docs_repo")
     @root = File.join(Dir.mktmpdir("gdm_docs_share"), "gdm_documentation")
-    FileUtils.cp([README, WIDE], @repo)
+    FileUtils.cp([README, WIDE, ETL], @repo)
     git("init", "-q")
-    git("add", "README.md", "wide.md")
-    git("commit", "-q", "-m", "readme and wide")
+    git("add", "README.md", "wide.md", "etl.md")
+    git("commit", "-q", "-m", "readme, wide and etl")
   end
 
   def git(*args)
@@ -302,6 +372,8 @@ class GdmSchemaDocsTest < Minitest::Test
     assert_equal `git -C #{@repo} rev-parse HEAD`.strip, published["source"]["commit"]
     assert_equal Digest::SHA256.file(README).hexdigest, published["source"]["readme_sha256"]
     assert_equal Digest::SHA256.file(WIDE).hexdigest, published["source"]["wide_sha256"]
+    assert_equal Digest::SHA256.file(ETL).hexdigest, published["source"]["etl_sha256"]
+    assert_equal 21, published["tables"].count { |t| t["document"] == "etl.md" }
     assert_equal %w[observations supplemented_payer_reimbursements],
                  published["tables"].select { |t| t["document"] == "wide.md" }.map { |t| t["table"] }
     assert_empty GdmSchemaDocs.validation_errors(published)
@@ -349,6 +421,21 @@ class GdmSchemaDocsTest < Minitest::Test
     setup_repo
     git("rm", "-q", "--cached", "wide.md")
     git("commit", "-q", "-m", "untrack wide.md")
+    assert_raises(GdmSchemaDocs::PublishRefused) { publish }
+  end
+
+  def test_publish_refuses_a_dirty_etl_md
+    setup_repo
+    File.write(File.join(@repo, "etl.md"), "\n", mode: "a")
+    error = assert_raises(GdmSchemaDocs::PublishRefused) { publish }
+    assert_match(/etl.md differs from HEAD/, error.message)
+    refute File.exist?(@root), "a refused publish writes nothing"
+  end
+
+  def test_publish_refuses_an_untracked_etl_md
+    setup_repo
+    git("rm", "-q", "--cached", "etl.md")
+    git("commit", "-q", "-m", "untrack etl.md")
     assert_raises(GdmSchemaDocs::PublishRefused) { publish }
   end
 

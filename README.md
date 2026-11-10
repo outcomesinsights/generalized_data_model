@@ -8,6 +8,11 @@ Below is the current version of the schema for the Generalized Data Model. We gr
 
 Note that in April 2023, we removed the patient_details table from the data model.
 
+Two other files document tables that GDM datasets often have, but that GDM does not require:
+
+- [wide.md](wide.md) documents the GDM Wide tables, `observations` and `supplemented_payer_reimbursements`. They are denormalized copies of columns from the tables below.
+- [etl.md](etl.md) documents the ETL metadata tables (`etl_*`). The ETL writes them into each dataset to describe how it made the dataset.
+
 <!-- toc -->
 
 - [GDM Tables](#gdm-tables)
@@ -26,10 +31,6 @@ Note that in April 2023, we removed the patient_details table from the data mode
   - [deaths](#deaths)
   - [information_periods](#information_periods)
   - [admission_details](#admission_details)
-  - [etl_info](#etl_info)
-  - [etl_information_types](#etl_information_types)
-  - [etl_tables](#etl_tables)
-  - [etl_vocabulary_ids](#etl_vocabulary_ids)
 
 <!-- tocstop -->
 
@@ -309,48 +310,3 @@ Note that in April 2023, we removed the patient_details table from the data mode
 | admit_source_concept_id       | bigint | Database specific code indicating source of admission (e.g., ER visit, transfer, etc.)                                                                                   | [concept](https://ohdsi.github.io/CommonDataModel/cdm54.html#CONCEPT) |          |
 | discharge_location_concept_id | bigint | Database specific code indicating discharge location (e.g., death, home, transfer, long-term care, etc.)                                                                 | [concept](https://ohdsi.github.io/CommonDataModel/cdm54.html#CONCEPT) |          |
 | admission_type_concept_id     | bigint | FK reference to [concept](https://ohdsi.github.io/CommonDataModel/cdm54.html#CONCEPT) table representing the type of admission the record is (Emergency, Elective, etc.) | [concept](https://ohdsi.github.io/CommonDataModel/cdm54.html#CONCEPT) |          |
-
-### [etl_info](#etl_info)
-
-- Basic attribute value table for storing information about the ETL
-- Currently used to store all arguments used during a setlr run
-
-| column | type | description        | foreign key (FK) | required |
-| ------ | ---- | ------------------ | ---------------- | -------- |
-| key    | text | Name for the value |                  | x        |
-| value  | text | Value              |                  |          |
-
-### [etl_information_types](#etl_information_types)
-
-- Lists all the information types present in [`information_periods`](#information_periods)`.information_type_concept_id`
-- Gives a sense of what vocabularies are used in the dataset and how common they are
-
-| column           | type   | description                                                          | foreign key (FK) | required |
-| ---------------- | ------ | -------------------------------------------------------------------- | ---------------- | -------- |
-| information_type | text   | Information type                                                     |                  | x        |
-| n_rows           | bigint | Number of occurrences in [information_periods](#information_periods) |                  | x        |
-
-### [etl_tables](#etl_tables)
-
-- Lists all tables ETL'd for the dataset along with row counts, patient counts, and min/max dates
-- Gives a sense of what tables are present in the dataset and how large each is
-
-| column        | type   | description                     | foreign key (FK) | required |
-| ------------- | ------ | ------------------------------- | ---------------- | -------- |
-| table_name    | text   | Name of table                   |                  | x        |
-| n_rows        | bigint | Number of rows in table         |                  | x        |
-| n_patients    | bigint | Number of unique patients table |                  |          |
-| earliest_date | date   | Earliest date found in table    |                  |          |
-| latest_date   | date   | Latest date found in table      |                  |          |
-
-### [etl_vocabulary_ids](#etl_vocabulary_ids)
-
-- Lists all the vocabularies present in [`clinical_codes`](#clinical_codes)`.clinical_code_vocabulary_id`
-- Gives a sense of what vocabularies are used in the dataset and how common they are
-
-| column        | type   | description                                                                                                                                       | foreign key (FK)                                                            | required |
-| ------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------- |
-| vocabulary_id | text   | Vocabulary ID present                                                                                                                             | [vocabulary](https://ohdsi.github.io/CommonDataModel/cdm54.html#VOCABULARY) | x        |
-| source_table  | text   | Source table that gave the vocabulary ID, for example seer_plus. Null when the ETL formula does not set include_debug or the generator is unknown |                                                                             |          |
-| source_column | text   | Lower-case source column that gave the vocabulary ID. Null when the ETL formula does not set include_debug or the generator is unknown            |                                                                             |          |
-| n_rows        | bigint | Number of occurrences in [clinical_codes](#clinical_codes) for each (vocabulary_id, source_table, source_column)                                  |                                                                             | x        |

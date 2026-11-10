@@ -6,16 +6,16 @@ require "pathname"
 require_relative "gdm_readme"
 require_relative "gdm_wide"
 
-# Makes gdm_schema_docs.json, the documentation of each GDM table and column (from README.md)
-# and of each GDM Wide table and column (from wide.md), and publishes it to a dated directory on
-# samba.
+# Makes gdm_schema_docs.json, the documentation of each GDM table and column (from README.md),
+# of each GDM Wide table and column (from wide.md) and of each ETL metadata table and column
+# (from etl.md), and publishes it to a dated directory on samba.
 #
 # The format is a contract with roobetl, which ships the file in each GDM dataset and stops on
 # any other format or format_version. schemas/gdm_schema_docs.schema.json describes it:
 #
-#   { "format": "gdm-schema-docs", "format_version": 2,
+#   { "format": "gdm-schema-docs", "format_version": 3,
 #     "source": { "commit": "<git sha of HEAD>", "readme_sha256": "<sha256 of README.md>",
-#                 "wide_sha256": "<sha256 of wide.md>" },
+#                 "wide_sha256": "<sha256 of wide.md>", "etl_sha256": "<sha256 of etl.md>" },
 #     "tables": [ { "table": "patients", "document": "README.md",
 #                   "description": "<bullet lines, joined by newline>",
 #                   "columns": [ { "column": "id", "type": "serial",
@@ -26,18 +26,27 @@ require_relative "gdm_wide"
 #                   "columns": [ { "column": "context_start_date", "type": "date",
 #                                  "description": "Start date of the context (yyyy-mm-dd)",
 #                                  "foreign_key": null, "required": false,
-#                                  "source_table": "contexts", "source_column": "start_date" } ] } ] }
+#                                  "source_table": "contexts", "source_column": "start_date" } ] },
+#                 { "table": "etl_info", "document": "etl.md", "description": "...",
+#                   "columns": [ ... ] } ] }
 #
-# Every key is always present. The README tables come first, in README order, and the wide
-# tables follow, in wide.md order. Columns keep the order of their document. source_table and
-# source_column are null for a README table. For a wide table they name the README table and
-# column that the value comes from. Version 1 had only the README tables, and had no
-# wide_sha256, document, source_table or source_column.
+# Every key is always present. The README tables come first, in README order, then the wide
+# tables, in wide.md order, then the ETL tables, in etl.md order. Columns keep the order of their
+# document. source_table and source_column are null for a README or ETL table. For a wide table
+# they name the README table and column that the value comes from.
+#
+# Version 1 had only the README tables, and had no wide_sha256, document, source_table or
+# source_column. Version 2 had the README and wide tables. In version 2, README.md also had four
+# ETL tables (etl_info, etl_information_types, etl_tables, etl_vocabulary_ids). Version 3 moves
+# them to etl.md, adds etl_sha256, the document etl.md and the column type json.
 module GdmSchemaDocs
   FORMAT = "gdm-schema-docs".freeze
-  FORMAT_VERSION = 2
+  FORMAT_VERSION = 3
   README = "README.md".freeze
   WIDE = "wide.md".freeze
+  ETL = "etl.md".freeze
+  DOCUMENTS = [README, WIDE, ETL].freeze
+  ETL_PREFIX = "etl_".freeze
   FILE_NAME = "gdm_schema_docs.json".freeze
   ROOT = Pathname.new(File.expand_path("..", __dir__))
   SCHEMA_PATH = ROOT + "schemas" + "gdm_schema_docs.schema.json"
@@ -50,13 +59,18 @@ module GdmSchemaDocs
   # or with its own SQL (GdmWide.problems). The message names it.
   class WideError < StandardError; end
 
+  # etl.md has a row or a table that does not fit the format, or a table whose name does not
+  # start with etl_. The message names it.
+  class EtlError < StandardError; end
+
   # The publish did not happen, or a published copy is wrong. The message says why.
   class PublishRefused < StandardError; end
 
-  # The document for the text of README.md and wide.md, stamped with commit. Raises ReadmeError
-  # when a README.md row does not fit the format, and WideError when a wide.md row does not fit
-  # the format or wide.md disagrees with README.md.
-  def self.build(readme_text, wide_text, commit:)
+  # The document for the text of README.md, wide.md and etl.md, stamped with commit. Raises
+  # ReadmeError when a README.md row does not fit the format, WideError when a wide.md row does
+  # not fit the format or wide.md disagrees with README.md, and EtlError when an etl.md row or
+  # table does not fit the format.
+  def self.build(readme_text, wide_text, etl_text, commit:)
     readme_tables = GdmReadme.parse(readme_text)
     raise ReadmeError, "README.md has no tables" if readme_tables.empty?
 
@@ -73,21 +87,33 @@ module GdmSchemaDocs
     end
     raise WideError, "wide.md disagrees with README.md or with its SQL: #{problems.join('; ')}" unless problems.empty?
 
-    duplicates = (readme_tables + wide_tables).map(&:name).tally.select { |_, n| n > 1 }.keys
-    raise ReadmeError, "README.md and wide.md have more than one table named #{duplicates.join(', ')}" unless duplicates.empty?
+    etl_tables = GdmReadme.parse(etl_text)
+    raise EtlError, "etl.md has no tables" if etl_tables.empty?
+
+    misnamed = etl_tables.map(&:name).reject { |name| name.start_with?(ETL_PREFIX) }
+    raise EtlError, "etl.md has tables whose names do not start with #{ETL_PREFIX}: #{misnamed.join(', ')}" unless misnamed.empty?
+
+    duplicates = (readme_tables + wide_tables + etl_tables).map(&:name).tally.select { |_, n| n > 1 }.keys
+    raise ReadmeError, "README.md, wide.md and etl.md have more than one table named #{duplicates.join(', ')}" unless duplicates.empty?
 
     {
       "format" => FORMAT,
       "format_version" => FORMAT_VERSION,
       "source" => { "commit" => commit, "readme_sha256" => Digest::SHA256.hexdigest(readme_text),
-                    "wide_sha256" => Digest::SHA256.hexdigest(wide_text) },
-      "tables" => readme_docs + wide_tables.map { |table| table_doc(table, WIDE) }
+                    "wide_sha256" => Digest::SHA256.hexdigest(wide_text),
+                    "etl_sha256" => Digest::SHA256.hexdigest(etl_text) },
+      "tables" => readme_docs + wide_tables.map { |table| table_doc(table, WIDE) } +
+                  etl_tables.map { |table| table_doc(table, ETL) }
     }
   end
 
   # The error class and the allowed cell counts of a row in document.
   def self.row_rules(document)
-    document == WIDE ? [WideError, [GdmWide::CELLS]] : [ReadmeError, [4, 5]]
+    case document
+    when WIDE then [WideError, [GdmWide::CELLS]]
+    when ETL then [EtlError, [4, 5]]
+    else [ReadmeError, [4, 5]]
+    end
   end
 
   def self.table_doc(table, document)
@@ -127,10 +153,10 @@ module GdmSchemaDocs
     }
   end
 
-  # The document for the README.md and wide.md of repo, stamped with commit.
+  # The document for the README.md, wide.md and etl.md of repo, stamped with commit.
   def self.build_repo(repo, commit:)
     repo = Pathname.new(repo)
-    build(File.read(repo + README, encoding: "UTF-8"), File.read(repo + WIDE, encoding: "UTF-8"), commit: commit)
+    build(*DOCUMENTS.map { |name| File.read(repo + name, encoding: "UTF-8") }, commit: commit)
   end
 
   def self.schemer
@@ -152,7 +178,7 @@ module GdmSchemaDocs
     out
   end
 
-  # Writes the document for repo's README.md, wide.md and HEAD to path, after it validates.
+  # Writes the document for repo's README.md, wide.md, etl.md and HEAD to path, after it validates.
   def self.build_file(repo, path)
     repo = Pathname.new(repo)
     doc = build_repo(repo, commit: git(repo, "rev-parse", "HEAD").strip)
@@ -176,16 +202,17 @@ module GdmSchemaDocs
   end
 
   # Publishes gdm_schema_docs.json and the schema to dest_dir(root, time) and returns that
-  # directory. It refuses, and writes nothing, when README.md or wide.md differs from HEAD (so the
-  # commit stamp is true), when the document does not match the schema, or when the directory exists.
-  # It writes into a hidden staging directory and checks the copies before it renames the
-  # staging directory to the dated name, so a reader never sees a dated directory with a bad copy.
+  # directory. It refuses, and writes nothing, when README.md, wide.md or etl.md differs from HEAD
+  # (so the commit stamp is true), when the document does not match the schema, or when the
+  # directory exists. It writes into a hidden staging directory and checks the copies before it
+  # renames the staging directory to the dated name, so a reader never sees a dated directory with
+  # a bad copy.
   def self.publish(repo:, root:, time:, log: method(:puts))
     repo = Pathname.new(repo)
     root = Pathname.new(root)
     dest = dest_dir(root, time)
 
-    [README, WIDE].each do |name|
+    DOCUMENTS.each do |name|
       git(repo, "ls-files", "--error-unmatch", name)
       dirty = git(repo, "status", "--porcelain", "--", name)
       raise PublishRefused, "#{name} differs from HEAD; commit it first (#{dirty.strip})" unless dirty.empty?
@@ -206,6 +233,7 @@ module GdmSchemaDocs
     log.call("commit #{commit}")
     log.call("readme_sha256 #{doc['source']['readme_sha256']}")
     log.call("wide_sha256 #{doc['source']['wide_sha256']}")
+    log.call("etl_sha256 #{doc['source']['etl_sha256']}")
     log.call("tables #{doc['tables'].length}, columns #{doc['tables'].sum { |t| t['columns'].length }}")
 
     dest.parent.mkpath

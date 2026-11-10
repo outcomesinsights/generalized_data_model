@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-# Makes and publishes gdm_schema_docs.json (lib/gdm_schema_docs.rb) from README.md and wide.md.
+# Makes and publishes gdm_schema_docs.json (lib/gdm_schema_docs.rb) from README.md, wide.md and etl.md.
 #
 #   bin/gdm_schema_docs build [PATH]   write the file (default artifacts/schemas/gdm/gdm_schema_docs.json)
 #   bin/gdm_schema_docs publish        write it and the schema to
@@ -29,7 +29,7 @@ when "publish"
       dest = GdmSchemaDocs.publish(repo: repo, root: GdmSchemaDocs.publish_root, time: time, log: log)
       log.call("PUBLISHED: #{dest + GdmSchemaDocs::FILE_NAME}")
       true
-    rescue GdmSchemaDocs::PublishRefused, GdmSchemaDocs::ReadmeError, GdmSchemaDocs::WideError => e
+    rescue GdmSchemaDocs::PublishRefused, GdmSchemaDocs::ReadmeError, GdmSchemaDocs::WideError, GdmSchemaDocs::EtlError => e
       log.call("REFUSED: #{e.message}")
       false
     ensure

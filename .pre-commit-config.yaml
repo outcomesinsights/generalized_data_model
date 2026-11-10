@@ -53,14 +53,15 @@ repos:
     hooks:
       # ── commit stage ─────────────────────────────────────────────────────
       # README.md is the schema source the converters parse. wide.md documents
-      # the GDM Wide tables. CI lints both (`just lint`). Lint each one when it
+      # the GDM Wide tables, and etl.md the ETL metadata tables. CI lints all three
+      # (`just lint`). Lint each one when it
       # is staged; the whole `just lint` also runs `bundle install` first, which
       # a commit does not need.
       - id: mdl-readme
-        name: mdl --style style.rb README.md wide.md (when staged)
+        name: mdl --style style.rb README.md wide.md etl.md (when staged)
         entry: bundle exec mdl --style style.rb
         language: system
-        files: ^(README|wide)\.md$
+        files: ^(README|wide|etl)\.md$
         stages: [pre-commit]
 
       - id: just-fmt-check

@@ -1,17 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/outcomesinsights/generalized_data_model/schemas/gdm_schema_docs.schema.json",
-  "title": "gdm-schema-docs, format version 2",
-  "description": "gdm_schema_docs.json: the documentation of each GDM table and column (from README.md) and of each GDM Wide table and column (from wide.md), made by bin/gdm_schema_docs (lib/gdm_schema_docs.rb). roobetl ships it in each GDM dataset. Readers stop on any format or format_version that they do not know. Every key is always present. The README.md tables come first, in README order, and the wide.md tables follow, in wide.md order. Columns keep the order of their document.",
+  "title": "gdm-schema-docs, format version 3",
+  "description": "gdm_schema_docs.json: the documentation of each GDM table and column (from README.md), of each GDM Wide table and column (from wide.md) and of each ETL metadata table and column (from etl.md), made by bin/gdm_schema_docs (lib/gdm_schema_docs.rb). roobetl ships it in each GDM dataset. Readers stop on any format or format_version that they do not know. Every key is always present. The README.md tables come first, in README order, then the wide.md tables, in wide.md order, then the etl.md tables, in etl.md order. Columns keep the order of their document.",
   "type": "object",
   "required": ["format", "format_version", "source", "tables"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "gdm-schema-docs" },
-    "format_version": { "const": 2 },
+    "format_version": { "const": 3 },
     "source": {
       "type": "object",
-      "required": ["commit", "readme_sha256", "wide_sha256"],
+      "required": ["commit", "readme_sha256", "wide_sha256", "etl_sha256"],
       "additionalProperties": false,
       "properties": {
         "commit": {
@@ -26,6 +26,11 @@
         },
         "wide_sha256": {
           "description": "The SHA-256 of the bytes of wide.md that the file was made from.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "etl_sha256": {
+          "description": "The SHA-256 of the bytes of etl.md that the file was made from.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         }
@@ -46,8 +51,8 @@
       "properties": {
         "table": { "$ref": "#/$defs/name" },
         "document": {
-          "description": "The file that documents the table: README.md for a GDM table, wide.md for a GDM Wide table.",
-          "enum": ["README.md", "wide.md"]
+          "description": "The file that documents the table: README.md for a GDM table, wide.md for a GDM Wide table, etl.md for an ETL metadata table.",
+          "enum": ["README.md", "wide.md", "etl.md"]
         },
         "description": {
           "description": "The table's bullet lines from its document, verbatim markdown, joined by a newline. An empty string when the document has none.",
@@ -93,7 +98,8 @@
             "float",
             "text",
             "date",
-            "boolean"
+            "boolean",
+            "json"
           ]
         },
         "description": {
@@ -106,11 +112,11 @@
         },
         "required": { "type": "boolean" },
         "source_table": {
-          "description": "For a wide.md column, the README.md table that the value comes from. Null for a README.md column.",
+          "description": "For a wide.md column, the README.md table that the value comes from. Null for a README.md or etl.md column.",
           "anyOf": [{ "$ref": "#/$defs/name" }, { "type": "null" }]
         },
         "source_column": {
-          "description": "For a wide.md column, the column of source_table that the value comes from. Null for a README.md column.",
+          "description": "For a wide.md column, the column of source_table that the value comes from. Null for a README.md or etl.md column.",
           "anyOf": [{ "$ref": "#/$defs/name" }, { "type": "null" }]
         }
       }
