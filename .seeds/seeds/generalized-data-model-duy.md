@@ -1,10 +1,12 @@
 ---
 id: generalized-data-model-duy
 title: Move the ETL metadata tables to etl.md and limit the schema artifacts to the core GDM tables
-status: captured
+status: resolved
 type: decision
 created_at: 2026-11-10T16:52:20.182038+00:00
-updated_at: 2026-11-10T16:52:20.182038+00:00
+updated_at: 2026-11-10T17:00:34.264046+00:00
+resolved_at: 2026-11-10T17:00:34.264037+00:00
+resolution: Shipped in 2c4bef5 (beads generalized_data_model-ubf and generalized_data_model-jh1). etl.md documents 21 tables. A check against roobetl 317f1ef found the same 21 names, and the same columns and types for the 10 tables that roobetl declares in type constants. roobetl must accept format version 3 before a formula reads a version 3 file. That work was handed to roobetl.
 tags:
   - etl-metadata
   - artifacts
